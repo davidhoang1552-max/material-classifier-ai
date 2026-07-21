@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Material Classifier — AI Demo</title>
+  <meta name="description" content="AI-powered material classification demo. Upload an image to identify if it's Metal, Glass, Paper, or Plastic." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-base:     #0d0f14;
+      --bg-card:     #13161e;
+      --bg-elevated: #1a1e2a;
+      --border:      rgba(255,255,255,0.07);
+      --text-primary: #f0f2f8;
+      --text-muted:   #6b7280;
+      --accent1: #6366f1;   /* indigo */
+      --accent2: #8b5cf6;   /* violet */
+      --accent3: #06b6d4;   /* cyan */
+      --success: #10b981;
+      --warn:    #f59e0b;
+      --danger:  #ef4444;
+
+      /* material colors */
+      --metal:   #94a3b8;
+      --glass:   #38bdf8;
+      --paper:   #fbbf24;
+      --plastic: #a78bfa;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg-base);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ───── HEADER ───── */
+    header {
+      width: 100%;
+      padding: 1.5rem 2rem;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(13,15,20,0.85);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .logo-icon {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, var(--accent1), var(--accent3));
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+    }
+    .logo-text { font-size: 1.1rem; font-weight: 700; letter-spacing: -0.02em; }
+    .logo-text span { color: var(--accent3); }
+    .badge {
+      margin-left: auto;
+      font-size: 0.7rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.08em;
+      padding: 0.25rem 0.75rem;
+      background: rgba(99,102,241,0.15);
+      border: 1px solid rgba(99,102,241,0.3);
+      border-radius: 999px;
+      color: var(--accent1);
+    }
+
+    /* ───── HERO ───── */
+    .hero {
+      text-align: center;
+      padding: 4rem 1.5rem 2rem;
+      max-width: 680px;
+      width: 100%;
+    }
+    .hero-tag {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      font-size: 0.75rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.1em;
+      color: var(--accent3);
+      margin-bottom: 1.25rem;
+    }
+    .hero-tag::before, .hero-tag::after {
+      content: ''; width: 24px; height: 1px;
+      background: var(--accent3); opacity: 0.5;
+    }
+    h1 {
+      font-size: clamp(2rem, 5vw, 3rem);
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #f0f2f8 30%, var(--accent3));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 1rem;
+    }
+    .hero p {
+      color: var(--text-muted);
+      font-size: 1rem;
+      line-height: 1.65;
+      max-width: 480px;
+      margin: 0 auto;
+    }
+
+    /* ───── MAIN LAYOUT ───── */
+    main {
+      width: 100%;
+      max-width: 900px;
+      padding: 2rem 1.5rem 4rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* ───── CARDS ───── */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 2rem;
+      position: relative;
+      overflow: hidden;
+    }
+    .card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at top left, rgba(99,102,241,0.04), transparent 60%);
+      pointer-events: none;
+    }
+    .card-title {
+      font-size: 0.8rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.1em;
+      color: var(--text-muted);
+      margin-bottom: 1.25rem;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .card-title::after {
+      content: ''; flex: 1;
+      height: 1px; background: var(--border);
+    }
+
+    /* ───── UPLOAD ZONE ───── */
+    #drop-zone {
+      border: 2px dashed rgba(99,102,241,0.25);
+      border-radius: 16px;
+      padding: 3rem 2rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      background: rgba(99,102,241,0.03);
+      position: relative;
+    }
+    #drop-zone:hover, #drop-zone.drag-over {
+      border-color: var(--accent1);
+      background: rgba(99,102,241,0.08);
+      transform: scale(1.005);
+    }
+    #drop-zone.drag-over { border-style: solid; }
+
+    .upload-icon {
+      width: 64px; height: 64px; margin: 0 auto 1.25rem;
+      background: linear-gradient(135deg, rgba(99,102,241,0.2), rgba(6,182,212,0.2));
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 28px;
+      border: 1px solid rgba(99,102,241,0.2);
+    }
+    .upload-title {
+      font-size: 1.05rem; font-weight: 600;
+      margin-bottom: 0.4rem;
+    }
+    .upload-sub {
+      font-size: 0.85rem; color: var(--text-muted);
+      margin-bottom: 1.5rem;
+    }
+    #file-input { display: none; }
+    .btn-upload {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      padding: 0.65rem 1.5rem;
+      background: linear-gradient(135deg, var(--accent1), var(--accent2));
+      border: none; border-radius: 10px;
+      color: white; font-family: inherit;
+      font-size: 0.9rem; font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 20px rgba(99,102,241,0.3);
+    }
+    .btn-upload:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 28px rgba(99,102,241,0.45);
+    }
+    .btn-upload:active { transform: translateY(0); }
+
+    /* ───── PREVIEW ───── */
+    #preview-section { display: none; }
+    .preview-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+      align-items: start;
+    }
+    @media (max-width: 600px) {
+      .preview-grid { grid-template-columns: 1fr; }
+    }
+
+    .img-wrap {
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      position: relative;
+      aspect-ratio: 1;
+    }
+    #preview-img {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .img-overlay {
+      position: absolute; inset: 0;
+      background: linear-gradient(to top, rgba(0,0,0,0.6) 0%, transparent 50%);
+      display: flex; align-items: flex-end;
+      padding: 1rem;
+    }
+    #filename-tag {
+      font-size: 0.72rem; font-weight: 500;
+      color: rgba(255,255,255,0.7);
+      background: rgba(0,0,0,0.5);
+      padding: 0.25rem 0.6rem;
+      border-radius: 6px;
+      backdrop-filter: blur(4px);
+      max-width: 100%;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* ───── RESULTS ───── */
+    #results-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    /* Top prediction badge */
+    #top-prediction {
+      display: none;
+      align-items: center;
+      gap: 1rem;
+      padding: 1rem 1.25rem;
+      border-radius: 14px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      margin-bottom: 0.5rem;
+      animation: slideIn 0.4s ease;
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(-8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .material-icon-big {
+      width: 52px; height: 52px; flex-shrink: 0;
+      border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px;
+    }
+    .top-info { flex: 1; min-width: 0; }
+    .top-label {
+      font-size: 0.72rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.1em;
+      color: var(--text-muted); margin-bottom: 0.2rem;
+    }
+    .top-name {
+      font-size: 1.5rem; font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1;
+    }
+    .top-conf {
+      font-size: 1rem; font-weight: 600;
+      opacity: 0.8; margin-top: 0.3rem;
+    }
+
+    /* Probability bars */
+    .prob-list { display: flex; flex-direction: column; gap: 0.6rem; }
+    .prob-row {
+      display: grid;
+      grid-template-columns: 72px 1fr 52px;
+      align-items: center;
+      gap: 0.75rem;
+      opacity: 0;
+      animation: fadeRow 0.4s ease forwards;
+    }
+    @keyframes fadeRow {
+      from { opacity: 0; transform: translateX(-6px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    .prob-name {
+      font-size: 0.82rem; font-weight: 600;
+      color: var(--text-muted);
+      display: flex; align-items: center; gap: 0.4rem;
+    }
+    .prob-name.active { color: var(--text-primary); }
+    .prob-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%; flex-shrink: 0;
+    }
+    .bar-track {
+      height: 8px; background: var(--bg-elevated);
+      border-radius: 999px; overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .bar-fill {
+      height: 100%; border-radius: 999px;
+      width: 0%;
+      transition: width 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .prob-pct {
+      font-size: 0.8rem; font-weight: 600;
+      text-align: right; color: var(--text-muted);
+    }
+    .prob-pct.active { color: var(--text-primary); }
+
+    /* ───── LOADING STATE ───── */
+    #loading-state {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 1rem;
+      padding: 2rem;
+      text-align: center;
+    }
+    .spinner {
+      width: 44px; height: 44px;
+      border: 3px solid rgba(99,102,241,0.2);
+      border-top-color: var(--accent1);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text {
+      font-size: 0.9rem; font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    /* ───── MODEL STATUS ───── */
+    #model-status {
+      display: flex; align-items: center; gap: 0.6rem;
+      font-size: 0.78rem; font-weight: 500;
+      color: var(--text-muted);
+      padding: 0.75rem 1rem;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .status-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--warn);
+      animation: pulse 1.5s infinite;
+    }
+    .status-dot.ready { background: var(--success); animation: none; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0.5; transform: scale(0.75); }
+    }
+
+    /* ───── ANALYZE BUTTON ───── */
+    #analyze-btn {
+      display: none;
+      width: 100%;
+      padding: 0.9rem;
+      background: linear-gradient(135deg, var(--accent1), var(--accent2));
+      border: none; border-radius: 12px;
+      color: white; font-family: inherit;
+      font-size: 1rem; font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 24px rgba(99,102,241,0.3);
+      letter-spacing: -0.01em;
+    }
+    #analyze-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(99,102,241,0.5);
+    }
+    #analyze-btn:disabled {
+      opacity: 0.5; cursor: not-allowed;
+      transform: none;
+    }
+
+    /* ───── CLEAR BUTTON ───── */
+    #clear-btn {
+      display: none;
+      padding: 0.6rem 1.25rem;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text-muted); font-family: inherit;
+      font-size: 0.85rem; font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    #clear-btn:hover {
+      border-color: rgba(239,68,68,0.4);
+      color: var(--danger);
+      background: rgba(239,68,68,0.05);
+    }
+
+    .btn-row {
+      display: flex; gap: 0.75rem; align-items: center;
+    }
+
+    /* ───── MATERIALS LEGEND ───── */
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.75rem;
+    }
+    @media (max-width: 500px) {
+      .legend-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .legend-item {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.85rem;
+      text-align: center;
+      transition: all 0.2s ease;
+    }
+    .legend-item:hover { transform: translateY(-2px); }
+    .legend-emoji { font-size: 1.5rem; margin-bottom: 0.4rem; }
+    .legend-name {
+      font-size: 0.78rem; font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    /* ───── ERROR ───── */
+    #error-msg {
+      display: none;
+      padding: 0.85rem 1rem;
+      background: rgba(239,68,68,0.08);
+      border: 1px solid rgba(239,68,68,0.2);
+      border-radius: 10px;
+      font-size: 0.85rem; color: #fca5a5;
+      gap: 0.5rem; align-items: center;
+    }
+
+    /* ───── FOOTER ───── */
+    footer {
+      width: 100%;
+      text-align: center;
+      padding: 1.5rem;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+    }
+
+    /* ───── PARTICLES BG ───── */
+    #particles {
+      position: fixed; inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+    .particle {
+      position: absolute;
+      border-radius: 50%;
+      opacity: 0.08;
+      animation: float linear infinite;
+    }
+    @keyframes float {
+      from { transform: translateY(110vh) rotate(0deg); }
+      to   { transform: translateY(-20vh) rotate(360deg); }
+    }
+
+    /* Ensure content is above particles */
+    header, .hero, main, footer { position: relative; z-index: 1; }
+  </style>
+</head>
+<body>
+
+<!-- Particle Background -->
+<div id="particles" aria-hidden="true"></div>
+
+<!-- Header -->
+<header>
+  <div class="logo-icon" aria-hidden="true">♻</div>
+  <div class="logo-text">Material<span>AI</span></div>
+  <div class="badge">AI Demo</div>
+</header>
+
+<!-- Hero -->
+<section class="hero">
+  <div class="hero-tag">TensorFlow.js · In-Browser Inference</div>
+  <h1>Material Classification<br>Powered by AI</h1>
+  <p>Upload an image and our on-device AI model will identify the material type — Metal, Glass, Paper, or Plastic — instantly.</p>
+</section>
+
+<!-- Main Content -->
+<main>
+
+  <!-- Model Status Bar -->
+  <div id="model-status" role="status" aria-live="polite">
+    <div class="status-dot" id="status-dot"></div>
+    <span id="status-text">Loading AI model…</span>
+  </div>
+
+  <!-- Upload Card -->
+  <div class="card" id="upload-card">
+    <div class="card-title">Upload Image</div>
+
+    <div id="drop-zone" role="button" tabindex="0" aria-label="Drop image here or click to browse">
+      <div class="upload-icon" aria-hidden="true">📷</div>
+      <div class="upload-title">Drop your image here</div>
+      <div class="upload-sub">Supports JPG, PNG, WEBP — analyzed on your device</div>
+      <label class="btn-upload" for="file-input">
+        <span>Browse Files</span>
+        <span aria-hidden="true">→</span>
+      </label>
+      <input type="file" id="file-input" accept="image/*" aria-label="Choose image file" />
+    </div>
+
+    <!-- Error -->
+    <div id="error-msg" role="alert">
+      <span>⚠️</span>
+      <span id="error-text">Something went wrong.</span>
+    </div>
+  </div>
+
+  <!-- Preview + Results Card -->
+  <div class="card" id="preview-section">
+    <div class="card-title">Analysis</div>
+    <div class="preview-grid">
+
+      <!-- Image Preview -->
+      <div>
+        <div class="img-wrap">
+          <img id="preview-img" alt="Uploaded image preview" />
+          <div class="img-overlay">
+            <span id="filename-tag"></span>
+          </div>
+        </div>
+        <div class="btn-row" style="margin-top: 0.75rem;">
+          <button id="analyze-btn">⚡ Classify Material</button>
+          <button id="clear-btn">✕ Clear</button>
+        </div>
+      </div>
+
+      <!-- Results Panel -->
+      <div id="results-panel">
+
+        <!-- Loading -->
+        <div id="loading-state">
+          <div class="spinner" aria-hidden="true"></div>
+          <div class="loading-text">Analyzing image…</div>
+        </div>
+
+        <!-- Idle placeholder -->
+        <div id="idle-placeholder" style="color: var(--text-muted); font-size:0.9rem; padding: 1rem 0; text-align:center;">
+          <div style="font-size: 2rem; margin-bottom: 0.75rem;">🔍</div>
+          Click <strong style="color:var(--text-primary)">Classify Material</strong> to run the AI model
+        </div>
+
+        <!-- Top Prediction -->
+        <div id="top-prediction" role="region" aria-label="Top prediction">
+          <div class="material-icon-big" id="top-icon"></div>
+          <div class="top-info">
+            <div class="top-label">Detected Material</div>
+            <div class="top-name" id="top-name">—</div>
+            <div class="top-conf" id="top-conf">—</div>
+          </div>
+        </div>
+
+        <!-- Probability Bars -->
+        <div class="prob-list" id="prob-list" aria-label="Class probabilities"></div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Materials Legend -->
+  <div class="card">
+    <div class="card-title">Material Classes</div>
+    <div class="legend-grid">
+      <div class="legend-item">
+        <div class="legend-emoji">🔩</div>
+        <div class="legend-name" style="color:var(--metal)">Metal</div>
+      </div>
+      <div class="legend-item">
+        <div class="legend-emoji">🫙</div>
+        <div class="legend-name" style="color:var(--glass)">Glass</div>
+      </div>
+      <div class="legend-item">
+        <div class="legend-emoji">📄</div>
+        <div class="legend-name" style="color:var(--paper)">Paper</div>
+      </div>
+      <div class="legend-item">
+        <div class="legend-emoji">🧴</div>
+        <div class="legend-name" style="color:var(--plastic)">Plastic</div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  <p>Inference runs fully in your browser — no data is sent to any server. Powered by TensorFlow.js.</p>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ───── CONFIG ───── */
+  const MODEL_PATH = './tfjs_model/model.json';
+  const INPUT_SIZE = 224;   // will be overridden after model loads if different
+  const LABELS = ['Metal', 'Glass', 'Paper', 'Plastic'];
+
+  const MATERIAL_META = {
+    Metal:   { emoji: '🔩', color: '#94a3b8', bg: 'rgba(148,163,184,0.15)' },
+    Glass:   { emoji: '🫙', color: '#38bdf8', bg: 'rgba(56,189,248,0.15)'  },
+    Paper:   { emoji: '📄', color: '#fbbf24', bg: 'rgba(251,191,36,0.15)'  },
+    Plastic: { emoji: '🧴', color: '#a78bfa', bg: 'rgba(167,139,250,0.15)' },
+  };
+
+  /* ───── STATE ───── */
+  let model = null;
+  let currentFile = null;
+  let modelInputSize = INPUT_SIZE;
+
+  /* ───── DOM REFS ───── */
+  const dropZone      = document.getElementById('drop-zone');
+  const fileInput     = document.getElementById('file-input');
+  const previewSection= document.getElementById('preview-section');
+  const previewImg    = document.getElementById('preview-img');
+  const filenameTag   = document.getElementById('filename-tag');
+  const analyzeBtn    = document.getElementById('analyze-btn');
+  const clearBtn      = document.getElementById('clear-btn');
+  const loadingState  = document.getElementById('loading-state');
+  const idlePlaceholder=document.getElementById('idle-placeholder');
+  const topPrediction = document.getElementById('top-prediction');
+  const topIcon       = document.getElementById('top-icon');
+  const topName       = document.getElementById('top-name');
+  const topConf       = document.getElementById('top-conf');
+  const probList      = document.getElementById('prob-list');
+  const errorMsg      = document.getElementById('error-msg');
+  const errorText     = document.getElementById('error-text');
+  const statusDot     = document.getElementById('status-dot');
+  const statusText    = document.getElementById('status-text');
+
+  /* ───── PARTICLES ───── */
+  (function spawnParticles() {
+    const container = document.getElementById('particles');
+    const colors = ['#6366f1','#8b5cf6','#06b6d4','#38bdf8'];
+    for (let i = 0; i < 14; i++) {
+      const p = document.createElement('div');
+      p.className = 'particle';
+      const size = Math.random() * 80 + 20;
+      p.style.cssText = `
+        width:${size}px; height:${size}px;
+        left:${Math.random()*100}%;
+        background:${colors[i % colors.length]};
+        animation-duration:${Math.random()*20+15}s;
+        animation-delay:-${Math.random()*25}s;
+      `;
+      container.appendChild(p);
+    }
+  })();
+
+  /* ───── LOAD MODEL ───── */
+  async function loadModel() {
+    try {
+      statusText.textContent = 'Loading AI model…';
+      model = await tf.loadLayersModel(MODEL_PATH);
+      // detect input size from model
+      const inputShape = model.inputs[0].shape;
+      if (inputShape && inputShape[1]) {
+        modelInputSize = inputShape[1];
+      }
+      statusDot.classList.add('ready');
+      statusText.textContent = `Model ready — input ${modelInputSize}×${modelInputSize}`;
+      if (currentFile) analyzeBtn.disabled = false;
+    } catch (e) {
+      statusDot.style.background = 'var(--danger)';
+      statusDot.style.animation = 'none';
+      statusText.textContent = 'Model failed to load. See console for details.';
+      console.error('Model load error:', e);
+    }
+  }
+
+  /* ───── FILE HANDLING ───── */
+  function handleFile(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      showError('Please select a valid image file (JPG, PNG, WEBP).');
+      return;
+    }
+    hideError();
+    currentFile = file;
+    const url = URL.createObjectURL(file);
+    previewImg.src = url;
+    filenameTag.textContent = file.name;
+    previewSection.style.display = 'block';
+    clearBtn.style.display = 'block';
+    analyzeBtn.style.display = 'block';
+    analyzeBtn.disabled = !model;
+    resetResults();
+  }
+
+  fileInput.addEventListener('change', e => {
+    if (e.target.files[0]) handleFile(e.target.files[0]);
+  });
+
+  dropZone.addEventListener('click', e => {
+    if (e.target !== fileInput) fileInput.click();
+  });
+  dropZone.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') fileInput.click();
+  });
+  dropZone.addEventListener('dragover', e => {
+    e.preventDefault();
+    dropZone.classList.add('drag-over');
+  });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+
+  /* ───── CLEAR ───── */
+  clearBtn.addEventListener('click', () => {
+    currentFile = null;
+    previewImg.src = '';
+    previewSection.style.display = 'none';
+    clearBtn.style.display = 'none';
+    analyzeBtn.style.display = 'none';
+    fileInput.value = '';
+    hideError();
+    resetResults();
+  });
+
+  /* ───── ANALYZE ───── */
+  analyzeBtn.addEventListener('click', runInference);
+
+  async function runInference() {
+    if (!model || !currentFile) return;
+
+    analyzeBtn.disabled = true;
+    loadingState.style.display = 'flex';
+    idlePlaceholder.style.display = 'none';
+    topPrediction.style.display = 'none';
+    probList.innerHTML = '';
+
+    try {
+      const imgEl = previewImg;
+      await new Promise(r => { if (imgEl.complete) r(); else imgEl.onload = r; });
+
+      const tensor = tf.tidy(() => {
+        // Teachable Machine uses [0, 1] normalization
+        return tf.browser.fromPixels(imgEl)
+          .resizeBilinear([modelInputSize, modelInputSize])
+          .toFloat()
+          .div(255.0)
+          .expandDims(0);
+      });
+
+      const predictions = await model.predict(tensor).data();
+      tensor.dispose();
+
+      const probs = Array.from(predictions);
+      displayResults(probs);
+    } catch (err) {
+      showError('Inference failed: ' + err.message);
+      console.error(err);
+    } finally {
+      loadingState.style.display = 'none';
+      analyzeBtn.disabled = false;
+    }
+  }
+
+  /* ───── DISPLAY RESULTS ───── */
+  function displayResults(probs) {
+    const indexed = probs.map((p, i) => ({ label: LABELS[i], prob: p, idx: i }));
+    indexed.sort((a, b) => b.prob - a.prob);
+    const top = indexed[0];
+    const meta = MATERIAL_META[top.label] || { emoji: '❓', color: '#fff', bg: 'rgba(255,255,255,0.1)' };
+
+    // Top prediction
+    topIcon.textContent = meta.emoji;
+    topIcon.style.background = meta.bg;
+    topIcon.style.border = `1px solid ${meta.color}33`;
+    topName.textContent = top.label;
+    topName.style.color = meta.color;
+    topConf.textContent = `${(top.prob * 100).toFixed(1)}% confidence`;
+    topPrediction.style.display = 'flex';
+    topPrediction.style.borderColor = `${meta.color}33`;
+    topPrediction.style.background = meta.bg;
+
+    // Bars — show in original label order for consistency
+    const byIndex = Array.from({ length: LABELS.length }, (_, i) => ({
+      label: LABELS[i], prob: probs[i]
+    }));
+    probList.innerHTML = '';
+    byIndex.forEach((item, i) => {
+      const isTop = item.label === top.label;
+      const m = MATERIAL_META[item.label] || { color: '#fff', emoji: '?' };
+      const pct = (item.prob * 100).toFixed(1);
+
+      const row = document.createElement('div');
+      row.className = 'prob-row';
+      row.style.animationDelay = `${i * 80}ms`;
+      row.innerHTML = `
+        <div class="prob-name${isTop ? ' active' : ''}">
+          <span class="prob-dot" style="background:${m.color}"></span>
+          ${item.label}
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="background:${m.color}" data-width="${item.prob * 100}"></div>
+        </div>
+        <div class="prob-pct${isTop ? ' active' : ''}">${pct}%</div>
+      `;
+      probList.appendChild(row);
+    });
+
+    // Animate bars after render
+    requestAnimationFrame(() => {
+      document.querySelectorAll('.bar-fill').forEach(bar => {
+        bar.style.width = bar.dataset.width + '%';
+      });
+    });
+  }
+
+  /* ───── HELPERS ───── */
+  function resetResults() {
+    topPrediction.style.display = 'none';
+    probList.innerHTML = '';
+    loadingState.style.display = 'none';
+    idlePlaceholder.style.display = 'block';
+  }
+  function showError(msg) {
+    errorText.textContent = msg;
+    errorMsg.style.display = 'flex';
+  }
+  function hideError() {
+    errorMsg.style.display = 'none';
+  }
+
+  /* ───── BOOT ───── */
+  loadModel();
+})();
+</script>
+</body>
+</html>
